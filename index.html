@@ -854,7 +854,7 @@
         </div>
       </section>
       <section class="home-group">
-        <h2 class="home-group-title">Instalaciones <span>3</span></h2>
+        <h2 class="home-group-title">Instalaciones <span>4</span></h2>
         <div class="home-grid">
         <button class="home-card" data-abrir="locativa" type="button">
           <span class="home-icon" style="background:var(--good-bg);color:var(--good);">🏢</span>
@@ -883,6 +883,15 @@
           </span>
           <span class="home-pend hidden" data-pend="corrales"></span>
         </button>
+        <button class="home-card" data-abrir="buzon" type="button">
+          <span class="home-icon" style="background:var(--na-bg);color:var(--na);">📮</span>
+          <span class="home-body">
+            <span class="home-title">Apertura de buzón de sugerencias</span>
+            <span class="home-desc">PQRS recibidos, responsable y testigo — por buzón</span>
+            <span class="home-code">GAD-FT-013</span>
+          </span>
+          <span class="home-pend hidden" data-pend="buzon"></span>
+        </button>
         </div>
       </section>
       <p id="homeVersion" class="home-version"></p>
@@ -906,6 +915,7 @@
   <div id="screen-motos" class="screen hidden"></div>
   <div id="screen-bus" class="screen hidden"></div>
   <div id="screen-bicicletas" class="screen hidden"></div>
+  <div id="screen-buzon" class="screen hidden"></div>
   <div id="screen-camilla" class="screen hidden"></div>
   <div id="screen-entrega" class="screen hidden"></div>
   <div id="screen-inc" class="screen hidden"></div>
@@ -5037,6 +5047,22 @@ const UNIDAD_CONFIGS = {
     ],
     firmas: [{key:'responsable', label:'Firma del inspector'}],
   },
+  buzon: {
+    titulo: 'Apertura de buzón de sugerencias', codigo: 'GAD-FT-013',
+    subtitulo: 'Registro de la apertura: PQRS recibidos, responsable y testigo',
+    idLabel: 'Ubicación y zona', idPlaceholder: 'Ej: Oficina Vigía — Zona 1',
+    sinChecklist: true,
+    responsableLabel: 'Responsable de la apertura',
+    obsLabel: 'Observaciones en la apertura',
+    camposHeader: [
+      {id:'hora', label:'Hora de apertura', type:'time', requerido:true, horaAhora:true},
+      {id:'numPqrs', label:'# de PQRS diligenciados', type:'number', requerido:true},
+      {id:'testigo', label:'Testigo (nombre)', requerido:true},
+    ],
+    estadoOpciones: [],
+    items: [],
+    firmas: [{key:'responsable', label:'Firma responsable apertura'}, {key:'testigo', label:'Firma del testigo'}],
+  },
 };
 
 const udState = {};
@@ -5045,9 +5071,9 @@ const UD_ESTADO_LABEL = {B:'Bueno', M:'Malo', NT:'No tiene', NA:'No aplica', SI:
 function udRenderScreenHtml(tipo, cfg){
   const camposHtml = cfg.camposHeader.map(c=>`
       <label>${c.label}</label>
-      <input type="text" id="${tipo}_c_${c.id}">`).join('');
+      <input type="${c.type||'text'}" id="${tipo}_c_${c.id}"${c.type==='number' ? ' inputmode="numeric" min="0"' : ''}>`).join('');
   const responsableHtml = cfg.firmas.some(f=>f.key==='responsable') ? `
-      <label>Responsable de la inspección</label>
+      <label>${cfg.responsableLabel || 'Responsable de la inspección'}</label>
       <input type="text" id="${tipo}_fResponsable" placeholder="Nombre completo">` : '';
   const firmasHtml = cfg.firmas.map(f=>`
       <div class="card">
@@ -5109,18 +5135,19 @@ function udRenderScreenHtml(tipo, cfg){
         <input type="text" id="${tipo}_fIdentificador" placeholder="${cfg.idPlaceholder}">${camposHtml}${responsableHtml}
       </div>
 
+${cfg.sinChecklist ? '      <div id="'+tipo+'_itemsWrap" class="hidden"></div>' : `
       <div class="card">
         <h2>Checklist<small>${leyenda}</small></h2>
         <div id="${tipo}_itemsWrap"></div>
-      </div>
+      </div>`}
 ${cfg.accionesMejora ? `
       <div class="card">
         <h2>${cfg.accionesMejora.titulo || 'Acciones de mejora'}<small>Opcional</small></h2>
         <div id="${tipo}_accionesWrap"></div>
       </div>` : ''}
       <div class="card">
-        <h2>Observaciones</h2>
-        <textarea id="${tipo}_fObs" placeholder="Observaciones generales"></textarea>${estadoGeneralHtml}
+        <h2>${cfg.obsLabel || 'Observaciones'}</h2>
+        <textarea id="${tipo}_fObs" placeholder="${cfg.obsLabel ? 'Escribe aquí (opcional)' : 'Observaciones generales'}"></textarea>${estadoGeneralHtml}
       </div>
 ${fotosCardHtml}
       ${firmasHtml}
@@ -5433,6 +5460,11 @@ function udSetupFotos(tipo){
   }
 }
 
+function udHoraAhora(){
+  const n = new Date();
+  return String(n.getHours()).padStart(2,'0') + ':' + String(n.getMinutes()).padStart(2,'0');
+}
+
 function udEsMalo(estado){ return estado==='M' || estado==='NC'; }
 
 function udResetForm(tipo){
@@ -5440,7 +5472,7 @@ function udResetForm(tipo){
   const st = udState[tipo];
   document.getElementById(tipo+'_fIdentificador').value = '';
   document.getElementById(tipo+'_fObs').value = '';
-  cfg.camposHeader.forEach(c=>{ document.getElementById(tipo+'_c_'+c.id).value=''; });
+  cfg.camposHeader.forEach(c=>{ document.getElementById(tipo+'_c_'+c.id).value = c.horaAhora ? udHoraAhora() : ''; });
   st.fotoData = null;
   const btn = document.getElementById(tipo+'_fotoBtn');
   btn.classList.remove('has');
@@ -5467,12 +5499,14 @@ function udResetForm(tipo){
 function udShowRecap(tipo, record){
   const wrap = document.getElementById(tipo+'_recapWrap');
   const malos = record.items.filter(i=>udEsMalo(i.estado)).length;
+  const cfgR = UNIDAD_CONFIGS[tipo];
+  const etiqueta = cfgR.sinChecklist ? ((record.campos&&record.campos.numPqrs)||0)+' PQRS' : (malos>0? malos+' en mal estado' : 'Todo bien');
   const chip = document.createElement('div');
   chip.className = 'hist-item';
   chip.innerHTML = `
     <div class="hist-top">
       <b>${record.identificador}</b>
-      <span class="badge ${malos>0?'M':'ok'}">${malos>0? malos+' en mal estado' : 'Todo bien'}</span>
+      <span class="badge ${malos>0?'M':'ok'}">${etiqueta}</span>
     </div>
   `;
   wrap.prepend(chip);
@@ -5488,6 +5522,10 @@ function udGuardar(tipo){
   if(cfg.firmas.some(f=>f.key==='responsable')){
     responsable = document.getElementById(tipo+'_fResponsable').value.trim();
     if(!responsable){ toast('Falta el responsable de la inspección'); return; }
+  }
+
+  for(const c of cfg.camposHeader){
+    if(c.requerido && !document.getElementById(tipo+'_c_'+c.id).value.trim()){ toast('Falta: '+c.label); return; }
   }
 
   for(const f of cfg.firmas){
@@ -5679,10 +5717,10 @@ function udRenderHistorial(tipo){
         <div class="hist-top">
           <div>
             <b>${d.identificador||'—'}</b>
-            <div class="hist-meta">${d.fecha||''}</div>
+            <div class="hist-meta">${d.fecha||''}${cfg.sinChecklist && d.campos && d.campos.hora ? ' · '+escapeHtml(d.campos.hora) : ''}</div>
           </div>
           ${(d.fotos_data && d.fotos_data.length) ? d.fotos_data.map(f=>`<img class="foto-thumb" src="${f}" alt="Foto">`).join('') : (d.foto_data ? `<img class="foto-thumb" src="${d.foto_data}" alt="Foto">` : '')}
-          <span class="badge ${malos>0?'M':'ok'}">${malos>0? malos+' alerta(s)' : 'OK'}</span>
+          <span class="badge ${malos>0?'M':'ok'}">${cfg.sinChecklist ? ((d.campos&&d.campos.numPqrs)||0)+' PQRS' : (malos>0? malos+' alerta(s)' : 'OK')}</span>
         </div>
         ${d.responsable ? `<div class="hist-meta">Responsable: ${d.responsable}</div>` : ''}
         ${d.estado_general ? `<div class="hist-meta">Estado general: <b>${escapeHtml(d.estado_general)}</b></div>` : ''}
@@ -5746,20 +5784,21 @@ async function udExportarExcel(tipo){
       {header:cfg.idLabel, key:'identificador', width:20},
       ...campoCols,
       ...(cfg.firmas.some(f=>f.key==='responsable') ? [{header:'Responsable', key:'responsable', width:20}] : []),
-      {header:'Malos', key:'malos', width:9},
-      {header:'Observaciones', key:'obs', width:30},
+      ...(cfg.sinChecklist ? [] : [{header:'Malos', key:'malos', width:9}]),
+      {header:cfg.obsLabel || 'Observaciones', key:'obs', width:30},
       ...(cfg.estadoGeneral ? [{header:cfg.estadoGeneral.label, key:'estadoGen', width:24}] : []),
       ...firmaCols,
       {header:'Foto', width:14},
       ...(cfg.fotos ? Array.from({length: cfg.fotos.max-1}, (_,i)=>({header:'Foto '+(i+2), width:14})) : []),
     ];
-    const colFirmaStart = 2 + campoCols.length + (cfg.firmas.some(f=>f.key==='responsable')?1:0) + 2 + 1 + (cfg.estadoGeneral ? 1 : 0);
+    const colFirmaStart = 2 + campoCols.length + (cfg.firmas.some(f=>f.key==='responsable')?1:0) + (cfg.sinChecklist ? 1 : 2) + 1 + (cfg.estadoGeneral ? 1 : 0);
     const colFoto = colFirmaStart + cfg.firmas.length;
     const colMalos = 2 + campoCols.length + (cfg.firmas.some(f=>f.key==='responsable')?1:0) + 1;
 
     ordered.forEach(d=>{
       const row = {fecha:d.fecha||'', identificador:d.identificador||'',
-        malos: d.items.filter(i=>udEsMalo(i.estado)).length, obs: d.observaciones||''};
+        obs: d.observaciones||''};
+      if(!cfg.sinChecklist) row.malos = d.items.filter(i=>udEsMalo(i.estado)).length;
       if(cfg.firmas.some(f=>f.key==='responsable')) row.responsable = d.responsable||'';
       cfg.camposHeader.forEach(c=>{ row['c_'+c.id] = (d.campos&&d.campos[c.id])||''; });
       if(cfg.estadoGeneral) row.estadoGen = d.estado_general || '';
@@ -5767,7 +5806,7 @@ async function udExportarExcel(tipo){
     });
     styleHeader(wsR.getRow(1));
     styleBody(wsR);
-    for(let r=2;r<=wsR.rowCount;r++){
+    for(let r=2; !cfg.sinChecklist && r<=wsR.rowCount; r++){
       const cell = wsR.getRow(r).getCell(colMalos);
       if(Number(cell.value)>0){ cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFBE4E1'}}; cell.font={bold:true,color:{argb:'FFB23A2E'}}; }
     }
@@ -5803,6 +5842,7 @@ async function udExportarExcel(tipo){
     });
 
     const wsD = wb.addWorksheet('Checklist', {properties:{tabColor:{argb:'FFD98E2B'}}, views:[{state:'frozen', ySplit:1}]});
+    if(cfg.sinChecklist) wb.removeWorksheet(wsD.id);
     wsD.columns = [
       {header:'Fecha', key:'fecha', width:12}, {header:cfg.idLabel, key:'identificador', width:20},
       {header:'Aspecto', key:'aspecto', width:46},
@@ -5878,6 +5918,7 @@ function udInit(tipo){
   const screen = document.getElementById('screen-'+tipo);
   screen.innerHTML = udRenderScreenHtml(tipo, cfg);
   document.getElementById(tipo+'_fFecha').value = new Date().toISOString().slice(0,10);
+  cfg.camposHeader.forEach(c=>{ if(c.horaAhora) document.getElementById(tipo+'_c_'+c.id).value = udHoraAhora(); });
   udLoadRecords(tipo);
   udBuildItems(tipo);
   udBuildAcciones(tipo);
@@ -8077,7 +8118,7 @@ function incInit(){
 }
 
 // Versión de la app: se muestra al final de la pantalla de inicio para saber qué copia tiene cada celular.
-const APP_VERSION = '2026-11-19 14:30';
+const APP_VERSION = '2026-11-26 15:30';
 
 // =========================== INICIO: buscador, pendientes y checklists ===========================
 function quitarTildes(s){ return String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); }
@@ -8141,7 +8182,7 @@ function refrescarInicio(){
 }
 
 function instalarInicio(){
-  document.getElementById('homeVersion').textContent = 'Versión ' + APP_VERSION + ' · Entrega de EPP: ' + (ENT_PA_WEBHOOK_URL ? 'flujo conectado' : 'sin flujo conectado') + ' · Reporte de incidente: ' + (INC_PA_WEBHOOK_URL ? 'flujo conectado' : 'sin flujo conectado') + ' · Corrales de ganadería: ' + (UNIDAD_CONFIGS.corrales.paWebhookUrl ? 'flujo conectado' : 'sin flujo conectado') + ' · No conformidad: ' + (NCR_PA_WEBHOOK_URL ? 'flujo conectado' : 'sin flujo conectado');
+  document.getElementById('homeVersion').textContent = 'Versión ' + APP_VERSION + ' · Entrega de EPP: ' + (ENT_PA_WEBHOOK_URL ? 'flujo conectado' : 'sin flujo conectado') + ' · Reporte de incidente: ' + (INC_PA_WEBHOOK_URL ? 'flujo conectado' : 'sin flujo conectado') + ' · Corrales de ganadería: ' + (UNIDAD_CONFIGS.corrales.paWebhookUrl ? 'flujo conectado' : 'sin flujo conectado') + ' · No conformidad: ' + (NCR_PA_WEBHOOK_URL ? 'flujo conectado' : 'sin flujo conectado') + ' · Apertura de buzón: ' + (UNIDAD_CONFIGS.buzon.paWebhookUrl ? 'flujo conectado' : 'sin flujo conectado');
   document.getElementById('homeBuscar').addEventListener('input', filtrarInicio);
   window.addEventListener('online', refrescarInicio);
   window.addEventListener('offline', refrescarInicio);
@@ -8213,7 +8254,7 @@ function vigilarChecklist(wrap){
   ['zorrillos','vagones','tractores','herramientas'].forEach(udInit);
   ['locativa','rotulos','kitderrames','corrales'].forEach(udInit);
   ['vehiculo','motos','bus'].forEach(udInit);
-  ['bicicletas','camilla'].forEach(udInit);
+  ['bicicletas','camilla','buzon'].forEach(udInit);
   entInit();
   incInit();
   ncrInit();
